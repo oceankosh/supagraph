@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import GraphCanvas, { type Selection } from './components/GraphCanvas'
+import { cases, usingDraftSeed } from './lib/cases'
+import { DISTORTION_LABEL, KIND_LABEL, RELATION_LABEL, computeVerdict, liveStats } from './lib/graph'
+import { mode, runTrace, type Phase, type TraceMeta } from './lib/provider'
+import type { Edge, Source } from './types'
+
+const STATUS: Record<Phase, string> = {
+  idle: 'Paste a claim an agent just found on the web.',
+  searching: 'Embedding the claim · searching traced claims by meaning…',
+  collecting: 'Collecting sources that repeat the claim…',
+  tracing: 'Tracing who took it from whom…',
+  done: 'Trace complete.',
+  miss: '',
+  error: '',
+}
+
+const SIGNAL_LABEL: Record<string, string> = {
+  near_identical_wording: 'near-identical wording',
+  pay_to_publish: 'pay-to-publish journal',
+  new_domain: 'newly registered domain',
+  no_peer_review: 'no peer review',
+  fake_institute: 'institute exists only as a website',
+  retracted: 'retracted',
+  retracted_and_republished: 'retracted and republished',
+  shared_owner: 'shared ownership',
+}
+
+const label = (tag: string) => SIGNAL_LABEL[tag] ?? tag.replace(/_/g, ' ')
+
+function Link({ href, children }: { href: string; children: React.ReactNode }) {
+  if (!/^https?:\/\//.test(href)) return <>{children}</>
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
+export default function App() {
+  const [query, setQuery] = useState('')
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [meta, setMeta] = useState<TraceMeta | null>(null)
+  const [sources, setSources] = useState<Source[]>([])
+  const [edges, setEdges] = useState<Edge[]>([])
+  const [selected, setSelected] = useState<Selection | null>(null)
+  const [message, setMessage] = useState('')
+  const [showJson, setShowJson] = useState(false)
+  const cancel = useRef<(() => void) | null>(null)
+
+  const start = useCallback((text: string) => {
+    const claim = text.trim()
+    if (!claim) return
+    cancel.current?.()
+    setQuery(claim)
+    setSources([])
+    setEdges([])
+    setSelected(null)
+    setMeta(null)
+    setMessage('')
+    setShowJson(false)
+    cancel.current = runTrace(claim, {
+      onMeta: setMeta,
+      onPhase: setPhase,
+      onSource: (s) => setSources((prev) => (prev.some((p) => p.id === s.id) ? prev : [...prev, s])),
+      onEdge: (e) => setEdges((prev) => (prev.some((p) => p.id === e.id) ? prev : [...prev, e])),
+      onDone: () => setPhase('done'),
+      onMiss: (m) => (setMessage(m), setPhase('miss')),
+      onError: (m) => (setMessage(m), setPhase('error')),
+    })
+  }, [])
+
+  useEffect(() => () => cancel.current?.(), [])
+
+  // Play the first case on load unless the visitor has already started something.
+  const touched = useRef(false)
+  useEffect(() => {
+    if (!cases.length) return
+    const id = setTimeout(() => {
+      if (!touched.current) start(cases[0].claim)
+    }, 1400)
+    return () => clearTimeout(id)
+  }, [start])
+
+  const stats = useMemo(() => liveStats(sources, edges), [sources, edges])
+  const verdict = useMemo(
+    () => (sources.length ? computeVerdict(meta?.claim ?? query, sources, edges) : null),
+    [meta, query, sources, edges],
+  )
+  const done = phase === 'done' && !!verdict
+  const alarmEdgeId = done ? (verdict!.first_distortion?.edge_id ?? null) : null
+
+  // When the trace finishes, open the hop where the claim changed.
+  useEffect(() => {
+    if (!alarmEdgeId || window.innerWidth < 860) return
+    const id = setTimeout(() => setSelected({ type: 'edge', id: alarmEdgeId }), 1100)
+    return () => clearTimeout(id)
+  }, [alarmEdgeId])
+
+  const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources])
+  const selSource = selected?.type === 'source' ? byId.get(selected.id) : undefined
+  const selEdge = selected?.type === 'edge' ? edges.find((e) => e.id === selected.id) : undefined
+  const parentEdges = selSource ? edges.filter((e) => e.child === selSource.id) : []
+
+  const backend = mode === 'supabase' && meta?.origin !== 'bundled' ? 'supabase' : 'local'
+  const rootsTone = !done ? 'neutral' : stats.roots === 1 ? 'bad' : stats.roots === 2 ? 'warn' : 'good'
+  const running = phase === 'searching' || phase === 'collecting' || phase === 'tracing'
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <header className="brand">
+          <div className="logo">
+            <span className="logo-dot" />
+            supagraph
+          </div>
+          <span className={`mode mode-${backend}`}>{backend === 'supabase' ? 'Supabase connected' : 'bundled traces'}</span>
+        </header>
+        <p className="tagline">
+          Agents count repetition as confirmation. This traces who took a claim from whom, and what changed on the way.
+        </p>
+
+        <form
+          className="ask"
+          onSubmit={(e) => {
+            e.preventDefault()
+            start(query)
+          }}
+        >
+          <textarea
+            value={query}
+            rows={2}
+            onFocus={() => (touched.current = true)}
+            placeholder="e.g. Eating chocolate helps you lose weight"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                start(query)
+              }
+            }}
+          />
+          <button type="submit" disabled={!query.trim() || running}>
+            {running ? 'Tracing…' : 'Trace claim'}
+          </button>
+        </form>
+        <div className="chips">
+          {cases.map((c) => (
+            <button key={c.slug} className="chip" onClick={() => ((touched.current = true), start(c.claim))}>
+              {c.claim}
+            </button>
+          ))}
+        </div>
+        {usingDraftSeed && <p className="warn-line">Showing placeholder data: real seed files are missing.</p>}
+
+        {(phase === 'miss' || phase === 'error') && <div className={`card notice ${phase}`}>{message}</div>}
+
+        {sources.length > 0 && (
+          <section className={`card naive ${done && stats.roots < stats.total ? 'struck' : ''}`}>
+            <h3>What a search agent concludes</h3>
+            <p className="quote">“{meta?.naive_answer || `Yes. ${stats.total} sources confirm this.`}”</p>
+            <div className="naive-count">
+              <span>✓</span> {stats.total} sources agree
+            </div>
+            {done && stats.roots < stats.total && (
+              <div className="stamp">
+                counted {stats.roots === 1 ? 'one origin' : `${stats.roots} origins`} {stats.total} times
+              </div>
+            )}
+          </section>
+        )}
+
+        {done && verdict && (
+          <section className="card verdict">
+            <h3>What the provenance graph returns</h3>
+
+            <div className={`conf conf-${verdict.confidence.level}`}>
+              <div className="conf-head">
+                <span className="conf-dot" />
+                Independent support: <b>{verdict.confidence.level}</b>
+              </div>
+              <p>{verdict.confidence.reason}</p>
+            </div>
+
+            <div className="row">
+              <div className="row-k">Root source</div>
+              {verdict.root_source ? (
+                <button className="row-v linkish" onClick={() => setSelected({ type: 'source', id: verdict.root_source!.id })}>
+                  <b>{verdict.root_source.outlet}</b>
+                  <span>
+                    {KIND_LABEL[verdict.root_source.kind]}
+                    {verdict.root_source.published_at ? ` · ${verdict.root_source.published_at}` : ''} ·{' '}
+                    {verdict.root_source.sources_downstream} sources downstream
+                  </span>
+                </button>
+              ) : (
+                <div className="row-v">None found</div>
+              )}
+            </div>
+
+            {verdict.independent_roots > 1 && (
+              <div className="row">
+                <div className="row-k">Independent roots</div>
+                <div className="row-v">
+                  {verdict.roots.slice(0, 5).map((r) => (
+                    <button key={r.id} className="pill" onClick={() => setSelected({ type: 'source', id: r.id })}>
+                      {r.outlet} · {r.sources_downstream + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="row">
+              <div className="row-k">Where it changed</div>
+              {verdict.first_distortion ? (
+                <button
+                  className="row-v linkish danger"
+                  onClick={() => setSelected({ type: 'edge', id: verdict.first_distortion!.edge_id })}
+                >
+                  <b>
+                    Hop {verdict.first_distortion.hop}: {DISTORTION_LABEL[verdict.first_distortion.type]}
+                  </b>
+                  <span>
+                    {verdict.first_distortion.from} → {verdict.first_distortion.to} · inherited by{' '}
+                    {verdict.first_distortion.sources_inheriting} of {verdict.sources_found}
+                  </span>
+                </button>
+              ) : (
+                <div className="row-v">No change of meaning found along the way</div>
+              )}
+            </div>
+
+            {Object.keys(verdict.signals).length > 0 && (
+              <div className="row">
+                <div className="row-k">Signals</div>
+                <div className="row-v">
+                  {Object.entries(verdict.signals).map(([tag, n]) => (
+                    <span key={tag} className="pill static">
+                      {label(tag)}
+                      {n > 1 ? ` · ${n}` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {meta && meta.corrections.length > 0 && (
+              <div className="row">
+                <div className="row-k">Later corrections</div>
+                <div className="row-v stack">
+                  {meta.corrections.slice(0, 3).map((c, i) => (
+                    <Link key={i} href={c.url}>
+                      {c.outlet}
+                      {c.title ? `: ${c.title}` : ''}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="note">{verdict.note}</p>
+            <button className="json-toggle" onClick={() => setShowJson((v) => !v)}>
+              {showJson ? 'Hide' : 'Show'} what the agent receives (JSON)
+            </button>
+            {showJson && (
+              <>
+                <div className="json-src">
+                  {meta?.serverVerdict
+                    ? 'Computed in Postgres by claim_verdict(): a recursive CTE over the edges table.'
+                    : 'Computed in the browser from the bundled trace.'}
+                </div>
+                <pre className="json">{JSON.stringify(meta?.serverVerdict ?? verdict, null, 2)}</pre>
+              </>
+            )}
+          </section>
+        )}
+      </aside>
+
+      <main className={`stage ${selSource || selEdge ? 'has-detail' : ''}`}>
+        <GraphCanvas sources={sources} edges={edges} selected={selected} alarmEdgeId={alarmEdgeId} onSelect={setSelected} />
+
+        {sources.length > 0 ? (
+          <div className="score">
+            <div className="score-cell">
+              <div className="score-n" key={`s${stats.total}`}>
+                {stats.total}
+              </div>
+              <div className="score-l">sources repeating it</div>
+            </div>
+            <div className="score-arrow">→</div>
+            <div className={`score-cell tone-${rootsTone}`}>
+              <div className="score-n" key={`r${stats.roots}`}>
+                {stats.roots}
+              </div>
+              <div className="score-l">independent {stats.roots === 1 ? 'root' : 'roots'}</div>
+            </div>
+          </div>
+        ) : (
+          phase === 'idle' && (
+            <div className="hero">
+              <h1>
+                Twenty sources.
+                <br />
+                How many of them are one?
+              </h1>
+              <p>Pick a claim on the left and watch the consensus resolve into its origins.</p>
+            </div>
+          )
+        )}
+
+        {phase !== 'idle' && phase !== 'miss' && phase !== 'error' && (
+          <div className={`status ${running ? 'busy' : ''}`}>
+            {running && <span className="spinner" />}
+            {done && meta
+              ? meta.note
+                ? meta.note
+                : meta.origin === 'cache'
+                ? `Semantic cache hit${meta.similarity != null ? ` · similarity ${meta.similarity.toFixed(2)}` : ''} · traced earlier`
+                : meta.origin === 'live'
+                  ? 'Traced live just now'
+                  : 'Stored trace · replayed by publication date'
+              : STATUS[phase]}
+          </div>
+        )}
+
+        {(selSource || selEdge) && (
+          <div className="detail">
+            <button className="close" onClick={() => setSelected(null)} aria-label="Close">
+              ×
+            </button>
+            {selSource && (
+              <>
+                <div className="kicker">{KIND_LABEL[selSource.kind]}</div>
+                <h2>{selSource.outlet}</h2>
+                {selSource.title && (
+                  <p className="title">
+                    <Link href={selSource.url}>{selSource.title}</Link>
+                  </p>
+                )}
+                <div className="meta-line">
+                  {selSource.published_at ?? 'date unknown'}
+                  {selSource.domain ? ` · ${selSource.domain}` : ''}
+                  {!selSource.url_verified && selSource.url ? ' · link not individually checked' : ''}
+                </div>
+                {selSource.claim_text && (
+                  <div className="box">
+                    <div className="box-k">How it states the claim</div>
+                    {selSource.claim_text}
+                  </div>
+                )}
+                {selSource.signals.length > 0 && (
+                  <div className="pills">
+                    {selSource.signals.map((t) => (
+                      <span key={t} className="pill static">
+                        {label(t)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {parentEdges.map((e) => (
+                  <button key={e.id} className="derived" onClick={() => setSelected({ type: 'edge', id: e.id })}>
+                    {RELATION_LABEL[e.relation]} <b>{byId.get(e.parent)?.outlet}</b>
+                    {e.distortion !== 'none' ? ` · ${DISTORTION_LABEL[e.distortion]}` : ''} ›
+                  </button>
+                ))}
+                {parentEdges.length === 0 && done && <div className="derived static">No earlier source found: this is a root.</div>}
+              </>
+            )}
+            {selEdge && (
+              <>
+                <div className={`kicker ${selEdge.distortion !== 'none' ? 'danger' : ''}`}>
+                  {selEdge.distortion !== 'none' ? `Distortion · ${DISTORTION_LABEL[selEdge.distortion]}` : 'Faithful hop'}
+                </div>
+                <h2 className="hop">
+                  <button onClick={() => setSelected({ type: 'source', id: selEdge.parent })}>{byId.get(selEdge.parent)?.outlet}</button>
+                  <span>→</span>
+                  <button onClick={() => setSelected({ type: 'source', id: selEdge.child })}>{byId.get(selEdge.child)?.outlet}</button>
+                </h2>
+                <div className="meta-line">
+                  {byId.get(selEdge.child)?.outlet} {RELATION_LABEL[selEdge.relation]} {byId.get(selEdge.parent)?.outlet} ·{' '}
+                  {selEdge.evidence === 'documented' ? 'link documented' : 'link inferred'}
+                </div>
+                {selEdge.before && (
+                  <div className="box before">
+                    <div className="box-k">Before</div>
+                    {selEdge.before}
+                  </div>
+                )}
+                {selEdge.after && (
+                  <div className={`box after ${selEdge.distortion !== 'none' ? 'changed' : ''}`}>
+                    <div className="box-k">After</div>
+                    {selEdge.after}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="legend">
+          <span>
+            <i className="lg-dot" /> one colour = one independent origin
+          </span>
+          <span>
+            <i className="lg-flow" /> particles = direction the claim travelled
+          </span>
+          <span>
+            <i className="lg-alarm" /> hop where the meaning changed
+          </span>
+        </div>
+      </main>
+    </div>
+  )
+}
