@@ -161,6 +161,10 @@ async function traceSupabase(text: string, h: Handlers, alive: () => boolean, on
   const { data, error } = await supabase!.functions.invoke('trace', { body: { claim: text } })
   if (!alive()) return
   if (error) {
+    const detail = await (error as any).context?.json?.().catch(() => null)
+    const reason: string = detail?.error ?? error.message
+    console.error('trace function:', reason)
+    if (!alive()) return
     // Never leave the stage empty. First try Postgres directly, then the bundled trace, and say which on screen.
     try {
       if (await traceViaDatabase(text, h, alive)) return
@@ -170,11 +174,11 @@ async function traceSupabase(text: string, h: Handlers, alive: () => boolean, on
     if (!alive()) return
     const local = bestLocalCase(text)
     if (local && local.score >= 0.3) {
-      console.warn('trace function failed, using the bundled trace:', error.message)
+      console.warn('using the bundled trace')
       await traceLocal(text, h, alive, 'Supabase function unreachable · showing the bundled trace')
       return
     }
-    h.onError(`trace function failed: ${error.message}`)
+    h.onError(`trace function failed: ${reason}`)
     return
   }
   const claim = data?.claim
@@ -200,54 +204,83 @@ async function traceSupabase(text: string, h: Handlers, alive: () => boolean, on
     return
   }
 
-  // Live trace: the Edge Function inserts rows in the background, Realtime pushes them here.
+  // Live trace: the Edge Function inserts rows in the background. Realtime pushes each one here as it lands;
+  // a slow poll of the same tables covers a blocked websocket or a subscription that came up late.
   h.onPhase('collecting')
   let finished = false
+  let completing = false
+  let poll: ReturnType<typeof setInterval> | undefined
   // the Edge Function has a 150 s wall clock: never wait on a dead trace forever
-  const deadline = setTimeout(() => finish(false, 'The live trace did not finish in time. Try again or use a traced claim.'), 165_000)
-  onCleanup(() => clearTimeout(deadline))
+  const deadline = setTimeout(
+    () => finish(false, 'The live trace did not finish in time. Try again or use a traced claim.'),
+    165_000,
+  )
   const finish = (ok: boolean, message?: string) => {
-    if (finished) return
+    if (finished || !alive()) return
     finished = true
     clearTimeout(deadline)
+    clearInterval(poll)
     if (ok) h.onDone()
     else h.onError(message ?? 'Live trace failed.')
+  }
+  const showStored = async () => {
+    const g = await fetchGraph(claim.id)
+    if (finished || !alive()) return
+    g.sources.forEach(h.onSource)
+    if (g.edges.length) h.onPhase('tracing')
+    g.edges.forEach(h.onEdge)
+  }
+  const complete = async (row: any) => {
+    if (completing || finished) return
+    completing = true
+    try {
+      await showStored() // everything stored is on screen before the verdict
+      const { data: v } = await supabase!.rpc('claim_verdict', { p_claim: claim.id })
+      if (finished || !alive()) return
+      h.onMeta({ ...meta, naive_answer: row.naive_answer ?? '', summary: row.summary ?? '', serverVerdict: v ?? null })
+      finish(true)
+    } catch (err) {
+      completing = false
+      console.warn(err)
+    }
+  }
+  const sync = async () => {
+    if (finished || completing || !alive()) return
+    try {
+      await showStored()
+      const c = await supabase!.from('claims').select('status,summary,naive_answer').eq('id', claim.id).single()
+      if (c.data?.status === 'ready') await complete(c.data)
+      else if (c.data?.status === 'failed') finish(false, c.data.summary || 'Live trace failed.')
+    } catch (err) {
+      console.warn(err)
+    }
   }
   const filter = `claim_id=eq.${claim.id}`
   const channel = supabase!
     .channel(`trace-${claim.id}`)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sources', filter }, (p) =>
-      h.onSource(sourceFromRow(p.new)),
-    )
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'sources', filter }, (p) => {
+      if (!finished && alive()) h.onSource(sourceFromRow(p.new))
+    })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'edges', filter }, (p) => {
+      if (finished || !alive()) return
       h.onPhase('tracing')
       h.onEdge(edgeFromRow(p.new))
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'claims', filter: `id=eq.${claim.id}` }, (p) => {
       const row: any = p.new
-      if (row.status === 'ready') {
-        supabase!.rpc('claim_verdict', { p_claim: claim.id }).then(({ data: v }) => {
-          h.onMeta({ ...meta, naive_answer: row.naive_answer ?? '', summary: row.summary ?? '', serverVerdict: v ?? null })
-          finish(true)
-        })
-      } else if (row.status === 'failed') finish(false, row.summary || 'Live trace failed.')
+      if (row.status === 'ready') void complete(row)
+      else if (row.status === 'failed') finish(false, row.summary || 'Live trace failed.')
     })
-    .subscribe(async (status) => {
-      if (status !== 'SUBSCRIBED') return
-      // catch up on anything inserted before the subscription was live
-      try {
-        const g = await fetchGraph(claim.id)
-        if (!alive()) return
-        g.sources.forEach(h.onSource)
-        g.edges.forEach(h.onEdge)
-        const c = await supabase!.from('claims').select('status,summary,naive_answer').eq('id', claim.id).single()
-        if (c.data?.status === 'ready') finish(true)
-        if (c.data?.status === 'failed') finish(false, c.data.summary)
-      } catch (err) {
-        console.warn(err)
-      }
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') void sync()
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('Realtime unavailable, polling instead:', status)
     })
-  onCleanup(() => void supabase!.removeChannel(channel))
+  poll = setInterval(sync, 2500)
+  onCleanup(() => {
+    clearTimeout(deadline)
+    clearInterval(poll)
+    void supabase!.removeChannel(channel)
+  })
 }
 
 /** Start a trace. Returns a cancel function. */

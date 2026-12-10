@@ -103,7 +103,7 @@ export default function App() {
   const parentEdges = selSource ? edges.filter((e) => e.child === selSource.id) : []
 
   const backend = mode === 'supabase' && meta?.origin !== 'bundled' ? 'supabase' : 'local'
-  const rootsTone = !done ? 'neutral' : stats.roots === 1 ? 'bad' : stats.roots === 2 ? 'warn' : 'good'
+  const rootsTone = !done || stats.roots === 0 ? 'neutral' : stats.roots === 1 ? 'bad' : stats.roots === 2 ? 'warn' : 'good'
   const running = phase === 'searching' || phase === 'collecting' || phase === 'tracing'
 
   return (
@@ -136,7 +136,7 @@ export default function App() {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
-                start(query)
+                if (!running && !e.repeat) start(query)
               }
             }}
           />
