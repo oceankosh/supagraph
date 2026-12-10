@@ -6,6 +6,8 @@ Agents that search the web treat repetition as confirmation. supagraph traces wh
 
 It measures how faithfully a claim was passed along, not whether the original is true.
 
+**Live:** https://oceankosh.github.io/supagraph/
+
 ## What runs on Supabase
 
 | Feature | Role |
@@ -40,6 +42,14 @@ npx supabase functions deploy trace --project-ref YOUR_REF --no-verify-jwt --use
 ```bash
 npx supabase secrets set ANTHROPIC_API_KEY=... --project-ref YOUR_REF
 ```
+
+## Publish the site
+
+```bash
+npm run deploy
+```
+
+Builds the app and pushes the build to the `gh-pages` branch, which GitHub Pages serves.
 
 ## Call it as an agent
 
