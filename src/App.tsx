@@ -316,7 +316,9 @@ export default function App() {
               ? meta.note
                 ? meta.note
                 : meta.origin === 'cache'
-                ? `Semantic cache hit${meta.similarity != null ? ` · similarity ${meta.similarity.toFixed(2)}` : ''} · traced earlier`
+                ? `Semantic cache hit${meta.similarity != null ? ` · similarity ${meta.similarity.toFixed(2)}` : ''}${
+                    meta.claim.trim().toLowerCase() !== query.trim().toLowerCase() ? ` · matched “${meta.claim}”` : ' · traced earlier'
+                  }`
                 : meta.origin === 'live'
                   ? 'Traced live just now'
                   : 'Stored trace · replayed by publication date'

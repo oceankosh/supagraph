@@ -12,7 +12,9 @@ import Anthropic from 'npm:@anthropic-ai/sdk'
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 declare const Supabase: { ai: { Session: new (model: string) => { run(input: string, opts: Record<string, unknown>): Promise<unknown> } } }
 
-const THRESHOLD = Number(Deno.env.get('MATCH_THRESHOLD') ?? '0.86')
+// Measured on the live project with gte-small: paraphrases of a traced claim score 0.913-0.984,
+// different claims on the same topic up to 0.908. A negated claim still scores high (0.956): embeddings do not see polarity.
+const THRESHOLD = Number(Deno.env.get('MATCH_THRESHOLD') ?? '0.91')
 const MODEL = Deno.env.get('TRACE_MODEL') ?? 'claude-opus-5-5'
 const EFFORT = Deno.env.get('TRACE_EFFORT') ?? 'low'
 const MAX_SEARCHES = Number(Deno.env.get('TRACE_MAX_SEARCHES') ?? '5')

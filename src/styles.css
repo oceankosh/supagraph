@@ -502,6 +502,9 @@ a:hover {
   background: rgba(8, 11, 20, 0.7);
   backdrop-filter: blur(8px);
   white-space: nowrap;
+  max-width: calc(100% - 36px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .spinner {
   width: 12px;

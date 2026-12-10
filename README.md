@@ -56,10 +56,10 @@ Builds the app and pushes the build to the `gh-pages` branch, which GitHub Pages
 ```bash
 curl -s "https://YOUR_REF.supabase.co/functions/v1/trace" \
   -H "apikey: YOUR_PUBLISHABLE_KEY" -H "Content-Type: application/json" \
-  -d '{"claim":"Does chocolate make you slim?"}'
+  -d '{"claim":"Is dark chocolate good for weight loss?"}'
 ```
 
-A cache hit returns `{ status: "hit", similarity, claim, verdict }`. A miss with live tracing on returns `{ status: "tracing", claim }`; read the result later with `select claim_verdict('<claim id>')`.
+A cache hit returns `{ status: "hit", similarity, claim, verdict }`. Always read `claim.text`: it is the stored claim that matched. Embeddings do not see polarity, so a negated claim can match its opposite. A miss with live tracing on returns `{ status: "tracing", claim }`; read the result later with `select claim_verdict('<claim id>')`.
 
 ## Seed cases
 
