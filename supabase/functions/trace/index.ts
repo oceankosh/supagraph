@@ -16,7 +16,10 @@ const THRESHOLD = Number(Deno.env.get('MATCH_THRESHOLD') ?? '0.86')
 const MODEL = Deno.env.get('TRACE_MODEL') ?? 'claude-opus-5-5'
 const EFFORT = Deno.env.get('TRACE_EFFORT') ?? 'low'
 const MAX_SEARCHES = Number(Deno.env.get('TRACE_MAX_SEARCHES') ?? '5')
-const STALE_TRACE_MS = 170_000
+// below the browser's 165 s wait, so a retry never rejoins a dead trace
+const STALE_TRACE_MS = 150_000
+// the worker has a 150 s wall clock: leave room to store the rows and to mark a failure
+const RESEARCH_BUDGET_MS = 110_000
 const MAX_LIVE_TRACES_PER_HOUR = Number(Deno.env.get('MAX_LIVE_TRACES_PER_HOUR') ?? '40')
 
 const cors = {
@@ -101,7 +104,8 @@ Reply with one JSON object and nothing else (no prose, no markdown fence):
 Give 6 to 14 sources. A source with no earlier source in the list is a root and has no edge. Every other source has exactly one edge to a parent that is also in "sources". "evidence" is "documented" only when the child itself cites or links the parent. "signals" may contain any of: pay_to_publish, no_peer_review, new_domain, near_identical_wording, retracted, shared_owner, preprint.`
 
 async function research(apiKey: string, claim: string) {
-  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 125_000 })
+  const client = new Anthropic({ apiKey, maxRetries: 0 })
+  const started = Date.now()
   const params: Record<string, unknown> = {
     model: MODEL,
     max_tokens: 12000,
@@ -115,15 +119,21 @@ async function research(apiKey: string, claim: string) {
   let useFallback = true
   const call = async (container?: string) => {
     const body: any = { ...params, messages, ...(container ? { container } : {}) }
+    const remaining = RESEARCH_BUDGET_MS - (Date.now() - started)
+    if (remaining < 8_000) throw new Error('the web search did not finish in time')
+    const opts = { timeout: remaining }
     if (useFallback) {
       try {
-        return await client.beta.messages.create({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+        return await client.beta.messages.create(
+          { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' },
+          opts,
+        )
       } catch (err) {
         if (!(err instanceof Anthropic.BadRequestError)) throw err
         useFallback = false // this account or model does not take the parameter: continue without it
       }
     }
-    return await client.messages.create(body)
+    return await client.messages.create(body, opts)
   }
 
   const seenUrls = new Set<string>()
@@ -156,6 +166,13 @@ async function research(apiKey: string, claim: string) {
   const raw = JSON.parse(text.slice(start, end + 1))
 
   const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.slice(0, max) : '')
+  // a date Postgres would reject (2021-02-30) must not cost us the whole source row
+  const validDate = (v: unknown) => {
+    const d = str(v).slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null
+    const t = new Date(`${d}T00:00:00Z`)
+    return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d ? d : null
+  }
   const keys = new Set<string>()
   const sources = (Array.isArray(raw.sources) ? raw.sources : [])
     .filter((s: any) => str(s?.key) && /^https?:\/\//.test(str(s?.url, 2000)) && !keys.has(s.key) && keys.add(s.key))
@@ -168,13 +185,20 @@ async function research(apiKey: string, claim: string) {
       url: str(s.url, 2000),
       url_verified: seenUrls.has(s.url),
       title: str(s.title),
-      published_at: /^\d{4}-\d{2}-\d{2}/.test(str(s.published_at)) ? str(s.published_at).slice(0, 10) : null,
+      published_at: validDate(s.published_at),
       claim_text: str(s.claim_text),
       signals: Array.isArray(s.signals) ? s.signals.filter((x: unknown) => typeof x === 'string').slice(0, 6) : [],
     }))
   const kept = new Set(sources.map((s: any) => s.key))
+  const pairs = new Set<string>()
   const edges = (Array.isArray(raw.edges) ? raw.edges : [])
-    .filter((e: any) => kept.has(e?.child) && kept.has(e?.parent) && e.child !== e.parent)
+    .filter((e: any) => {
+      if (!kept.has(e?.child) || !kept.has(e?.parent) || e.child === e.parent) return false
+      // A-from-B and B-from-A together would leave a cluster with no root at all
+      if (pairs.has(`${e.child}>${e.parent}`) || pairs.has(`${e.parent}>${e.child}`)) return false
+      pairs.add(`${e.child}>${e.parent}`)
+      return true
+    })
     .map((e: any) => ({
       child: e.child as string,
       parent: e.parent as string,
@@ -200,6 +224,7 @@ async function liveTrace(db: SupabaseClient, apiKey: string, claimId: string, cl
       if (data) idByKey.set(s.key, data.id)
       await sleep(170)
     }
+    if (idByKey.size === 0) throw new Error('no sources could be stored')
     await sleep(600)
     for (const e of graph.edges) {
       const child_id = idByKey.get(e.child)

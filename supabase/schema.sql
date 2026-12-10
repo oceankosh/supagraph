@@ -76,6 +76,8 @@ create policy "read edges" on public.edges for select to anon, authenticated usi
 grant select on public.claims, public.sources, public.edges to anon, authenticated;
 -- claim_verdict uses pg_trgm from the extensions schema (Supabase grants this by default; stated here so it never depends on that)
 grant usage on schema extensions to anon, authenticated, service_role;
+-- the Edge Function writes with the secret key (service_role): it bypasses RLS but still needs table grants
+grant select, insert, update, delete on public.claims, public.sources, public.edges to service_role;
 
 -- ---------- Realtime: the graph grows on screen as rows are inserted ----------
 
