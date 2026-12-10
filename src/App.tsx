@@ -4,6 +4,7 @@ import { cases, usingDraftSeed } from './lib/cases'
 import { DISTORTION_LABEL, KIND_LABEL, RELATION_LABEL, computeVerdict, liveStats } from './lib/graph'
 import { mode, runTrace, type Phase, type TraceMeta } from './lib/provider'
 import type { Edge, Source } from './types'
+import { supabase } from './lib/supabase'
 
 const STATUS: Record<Phase, string> = {
   idle: 'Paste a claim an agent just found on the web.',
@@ -36,6 +37,15 @@ function Link({ href, children }: { href: string; children: React.ReactNode }) {
     </a>
   )
 }
+
+// One-click demo queries. None of them is stored word for word: the Edge Function embeds the question
+// and pgvector finds the claim that was already traced.
+const DEMO_QUERIES = [
+  { text: 'Is dark chocolate good for weight loss?', tag: 'paraphrase' },
+  { text: 'Scientists say a chocolate diet helps you lose weight faster', tag: 'paraphrase' },
+  { text: 'Does the Mediterranean diet lower the risk of heart disease?', tag: 'paraphrase' },
+  { text: 'Does a glass of red wine equal an hour at the gym?', tag: 'traced live' },
+]
 
 export default function App() {
   const [query, setQuery] = useState('')
@@ -151,6 +161,17 @@ export default function App() {
             </button>
           ))}
         </div>
+        {supabase && (
+          <div className="demo">
+            <div className="demo-title">Ask it another way · matched by meaning</div>
+            {DEMO_QUERIES.map((d) => (
+              <button key={d.text} className="chip demo-chip" onClick={() => ((touched.current = true), start(d.text))}>
+                <span>{d.text}</span>
+                <em>{d.tag}</em>
+              </button>
+            ))}
+          </div>
+        )}
         {usingDraftSeed && <p className="warn-line">Showing placeholder data: real seed files are missing.</p>}
 
         {(phase === 'miss' || phase === 'error') && <div className={`card notice ${phase}`}>{message}</div>}

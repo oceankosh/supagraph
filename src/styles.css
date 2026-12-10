@@ -159,6 +159,35 @@ a:hover {
   border-color: rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.06);
 }
+.demo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.demo-title {
+  margin-top: 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #7f8aa8;
+}
+.demo-chip {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  padding: 7px 11px;
+}
+.demo-chip em {
+  font-style: normal;
+  font-size: 9.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #3ecf8e;
+  opacity: 0.85;
+  white-space: nowrap;
+}
 .warn-line {
   margin: 0;
   font-size: 12px;
