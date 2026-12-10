@@ -1,0 +1,5 @@
+project_id = "supagraph"
+
+# Public demo endpoint: called from the browser with the publishable key, and by agents.
+[functions.trace]
+verify_jwt = false
