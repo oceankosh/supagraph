@@ -299,10 +299,20 @@ export default function GraphCanvas({ sources, edges, selected, alarmEdgeId, onS
     if (isRoot) {
       ctx.font = `700 ${8.5 / scale}px ui-sans-serif, system-ui, sans-serif`
       ctx.textBaseline = 'bottom'
-      const tag = n.src.kind === 'paper' ? 'ROOT · PAPER' : 'ROOT'
+      // a root took the claim from no one: say so, the position on screen does not
+      const tag = n.src.kind === 'paper' ? 'ROOT · ORIGINAL PAPER' : 'ROOT · NO EARLIER SOURCE'
       ctx.strokeText(tag, n.x, n.y - r - 9 / scale)
       ctx.fillStyle = `hsl(${h}, 100%, 80%)`
       ctx.fillText(tag, n.x, n.y - r - 9 / scale)
+    } else if (n.hasParent && n.descendants >= 3) {
+      // a relay sits in the middle of the cluster and looks like the origin, but it copied the claim too
+      ctx.font = `700 ${9 / scale}px ui-sans-serif, system-ui, sans-serif`
+      ctx.textBaseline = 'top'
+      const tag = `RELAY · NOT A ROOT · PASSED IT TO ${n.descendants}`
+      const ty = ly + fs + 4 / scale // under the name, clear of the incoming line
+      ctx.strokeText(tag, n.x, ty)
+      ctx.fillStyle = 'rgba(226,232,250,0.82)'
+      ctx.fillText(tag, n.x, ty)
     }
   }
 

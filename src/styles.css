@@ -795,3 +795,54 @@ a:hover {
     max-height: 56%;
   }
 }
+
+/* idle screen: what the site does, in three steps */
+.hero-steps {
+  list-style: none;
+  margin: 20px auto 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+  max-width: 500px;
+  text-align: left;
+}
+.hero-steps li {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #b9c2dc;
+}
+.hero-steps b {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1px solid rgba(62, 207, 142, 0.55);
+  color: #3ecf8e;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero p {
+  max-width: 560px;
+  line-height: 1.45;
+}
+.legend {
+  left: 12px;
+  right: 12px;
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 4px;
+}
+.lg-ring {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px dashed #3ecf8e;
+}

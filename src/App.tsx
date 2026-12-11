@@ -82,15 +82,8 @@ export default function App() {
 
   useEffect(() => () => cancel.current?.(), [])
 
-  // Play the first case on load unless the visitor has already started something.
+  // Nothing is traced until the visitor asks for it: the page opens on the explanation.
   const touched = useRef(false)
-  useEffect(() => {
-    if (!cases.length) return
-    const id = setTimeout(() => {
-      if (!touched.current) start(cases[0].claim)
-    }, 1400)
-    return () => clearTimeout(id)
-  }, [start])
 
   const stats = useMemo(() => liveStats(sources, edges), [sources, edges])
   const verdict = useMemo(
@@ -127,7 +120,8 @@ export default function App() {
           <span className={`mode mode-${backend}`}>{backend === 'supabase' ? 'Supabase connected' : 'bundled traces'}</span>
         </header>
         <p className="tagline">
-          Agents count repetition as confirmation. This traces who took a claim from whom, and what changed on the way.
+          Enter a claim you keep seeing online. supagraph finds the sources that repeat it, traces who took it from whom, and
+          shows how many independent origins are really behind it.
         </p>
 
         <form
@@ -325,7 +319,27 @@ export default function App() {
                 <br />
                 How many of them are one?
               </h1>
-              <p>Pick a claim on the left and watch the consensus resolve into its origins.</p>
+              <p>
+                supagraph shows where a claim really comes from, so an AI agent (or you) stops counting one voice repeated
+                twenty times as twenty confirmations.
+              </p>
+              <ol className="hero-steps">
+                <li>
+                  <b>1</b>
+                  <span>Enter a claim, or pick an example on the left.</span>
+                </li>
+                <li>
+                  <b>2</b>
+                  <span>Every source that repeats it appears, linked to the source it took the claim from.</span>
+                </li>
+                <li>
+                  <b>3</b>
+                  <span>
+                    You get the number that matters: how many independent roots there are, and the exact hop where the meaning
+                    changed.
+                  </span>
+                </li>
+              </ol>
             </div>
           )
         )}
@@ -423,10 +437,13 @@ export default function App() {
 
         <div className="legend">
           <span>
-            <i className="lg-dot" /> one colour = one independent origin
+            <i className="lg-ring" /> dashed ring = root: took the claim from no one
           </span>
           <span>
-            <i className="lg-flow" /> particles = direction the claim travelled
+            <i className="lg-dot" /> one colour = one root and its copies
+          </span>
+          <span>
+            <i className="lg-flow" /> dots = direction the claim travelled
           </span>
           <span>
             <i className="lg-alarm" /> hop where the meaning changed
