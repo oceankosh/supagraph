@@ -846,3 +846,220 @@ a:hover {
   border-radius: 50%;
   border: 1.5px dashed #3ecf8e;
 }
+
+/* waiting state: the stage while a trace is running and no source has arrived yet */
+.thinking {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 32px 40px;
+  text-align: center;
+  pointer-events: none;
+  overflow: hidden;
+  animation: tk-in 0.5s ease both;
+}
+.orbits {
+  position: relative;
+  width: 300px;
+  height: 300px;
+  flex: none;
+}
+.orbits > * {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+}
+.orbits .core {
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 -42px;
+  animation: tk-breathe 3.2s ease-in-out infinite;
+}
+.orbits .core::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #3ecf8e, #6aa8ff, #a99bff, #ff8fd0, #ffd36a, #3ecf8e);
+  filter: blur(12px);
+  animation: tk-spin 5s linear infinite;
+}
+.orbits .core::after {
+  content: '';
+  position: absolute;
+  inset: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 22px 8px rgba(255, 255, 255, 0.55);
+}
+.orbits .pulse {
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 -42px;
+  border: 1px solid rgba(62, 207, 142, 0.6);
+  opacity: 0;
+  animation: tk-sonar 3.6s ease-out infinite;
+}
+.orbits .pulse.p2 {
+  animation-delay: 1.2s;
+  border-color: rgba(169, 155, 255, 0.6);
+}
+.orbits .pulse.p3 {
+  animation-delay: 2.4s;
+  border-color: rgba(106, 168, 255, 0.6);
+}
+.orbits .ring {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  animation: tk-spin 6s linear infinite;
+}
+.orbits .r1 {
+  width: 136px;
+  height: 136px;
+  margin: -68px 0 0 -68px;
+}
+.orbits .r2 {
+  width: 206px;
+  height: 206px;
+  margin: -103px 0 0 -103px;
+  animation-duration: 10s;
+  animation-direction: reverse;
+}
+.orbits .r3 {
+  width: 284px;
+  height: 284px;
+  margin: -142px 0 0 -142px;
+  animation-duration: 16s;
+}
+.orbits .ring i {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: var(--c, #3ecf8e);
+  box-shadow: 0 0 14px 4px var(--c, #3ecf8e);
+}
+.orbits .ring i:nth-child(2) {
+  top: auto;
+  bottom: -5px;
+  --c: #a99bff;
+}
+.orbits .ring i:nth-child(3) {
+  top: 50%;
+  left: -5px;
+  margin: -4.5px 0 0;
+  --c: #ff9f6a;
+}
+.orbits .r2 i:first-child {
+  --c: #6aa8ff;
+}
+.orbits .r3 i:first-child {
+  --c: #ffd36a;
+}
+.ghost {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: hsl(var(--h) 95% 70%);
+  box-shadow: 0 0 16px 4px hsl(var(--h) 95% 60% / 0.7), 0 0 90px 46px hsl(var(--h) 90% 55% / 0.13);
+  opacity: 0;
+  animation: tk-ghost 4.4s ease-in-out infinite;
+}
+.thinking-title {
+  margin-top: 6px;
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  background: linear-gradient(100deg, #fff 10%, #9fe8c6 50%, #a99bff 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.thinking-line {
+  min-height: 20px;
+  font-size: 14px;
+  color: #b9c2dc;
+  animation: tk-line 0.6s ease both;
+}
+.thinking-meta {
+  font-size: 12px;
+  color: #7f8aa8;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes tk-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes tk-breathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+@keyframes tk-sonar {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(4.3);
+    opacity: 0;
+  }
+}
+@keyframes tk-ghost {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  35%,
+  65% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+@keyframes tk-line {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 860px) {
+  .orbits {
+    transform: scale(0.72);
+    margin: -36px 0;
+  }
+  .thinking-title {
+    font-size: 16px;
+  }
+  .thinking-line {
+    font-size: 12.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking *,
+  .thinking *::before {
+    animation: none !important;
+  }
+  .ghost {
+    opacity: 0.6;
+  }
+}

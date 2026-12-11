@@ -38,6 +38,67 @@ function Link({ href, children }: { href: string; children: React.ReactNode }) {
   )
 }
 
+// What a live trace involves, shown in turn while the Edge Function works (a new claim takes about a minute).
+const LIVE_STEPS = [
+  'Claude is searching the web for sources that repeat this claim',
+  'Reading what each source actually says, and when it said it',
+  'Working out who took the claim from whom',
+  'Comparing the wording hop by hop to find where the meaning changed',
+  'Sources are written to Postgres and will appear here one by one',
+]
+// candidate sources flickering in and out around the search: [left %, top %, hue, delay s]
+const GHOSTS: [number, number, number, number][] = [
+  [16, 26, 153, 0], [80, 20, 268, 0.9], [88, 56, 28, 1.7], [72, 82, 198, 2.6],
+  [24, 78, 328, 0.5], [10, 52, 52, 3.1], [38, 12, 232, 2.1], [60, 90, 100, 1.3],
+]
+const devPreviewThinking = import.meta.env.DEV && new URLSearchParams(window.location.search).has('thinking')
+
+/** Shown on the empty stage while a trace is running and no source has arrived yet. */
+function Thinking({ live }: { live: boolean }) {
+  const [sec, setSec] = useState(0)
+  useEffect(() => {
+    setSec(0)
+    const id = setInterval(() => setSec((s) => s + 1), 1000)
+    return () => clearInterval(id)
+  }, [live])
+  const line = live ? LIVE_STEPS[Math.floor(sec / 4) % LIVE_STEPS.length] : 'Looking for this claim among the ones already traced, by meaning'
+  return (
+    <div className="thinking" role="status">
+      {live &&
+        GHOSTS.map(([x, y, hue, delay], i) => (
+          <span key={i} className="ghost" style={{ left: `${x}%`, top: `${y}%`, ['--h' as any]: hue, animationDelay: `${delay}s` }} />
+        ))}
+      <div className="orbits">
+        <span className="pulse" />
+        <span className="pulse p2" />
+        <span className="pulse p3" />
+        <span className="ring r1">
+          <i />
+        </span>
+        <span className="ring r2">
+          <i />
+          <i />
+        </span>
+        <span className="ring r3">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="core" />
+      </div>
+      <div className="thinking-title">{live ? 'Tracing a new claim live' : 'Checking the semantic cache'}</div>
+      <div className="thinking-line" key={line}>
+        {line}
+      </div>
+      {live && (
+        <div className="thinking-meta">
+          {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')} · a claim nobody traced before takes about a minute
+        </div>
+      )}
+    </div>
+  )
+}
+
 // One-click demo queries. None of them is stored word for word: the Edge Function embeds the question
 // and pgvector finds the claim that was already traced.
 const DEMO_QUERIES = [
@@ -311,8 +372,7 @@ export default function App() {
               <div className="score-l">independent {stats.roots === 1 ? 'root' : 'roots'}</div>
             </div>
           </div>
-        ) : (
-          phase === 'idle' && (
+        ) : phase === 'idle' && !devPreviewThinking ? (
             <div className="hero">
               <h1>
                 Twenty sources.
@@ -341,7 +401,8 @@ export default function App() {
                 </li>
               </ol>
             </div>
-          )
+        ) : (
+          (running || devPreviewThinking) && <Thinking live={meta?.origin === 'live' || devPreviewThinking} />
         )}
 
         {phase !== 'idle' && phase !== 'miss' && phase !== 'error' && (
