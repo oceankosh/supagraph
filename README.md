@@ -6,7 +6,7 @@ Agents that search the web treat repetition as confirmation. supagraph traces wh
 
 It measures how faithfully a claim was passed along, not whether the original is true.
 
-**Live:** https://oceankosh.github.io/supagraph/
+**Live:** https://oceankosh.github.io/supagraph/ · mirror: https://supagraph-five.vercel.app
 
 ## What runs on Supabase
 
